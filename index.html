@@ -65,7 +65,7 @@ footer{text-align:center;color:var(--muted);font-size:12px;line-height:1.6}
   <p id="updated">Memuat data…</p>
 </header>
 <main id="app"></main>
-<footer>Data publik TikTok, hanya untuk memantau.<br>Diperbarui berkala dari data.json di repo ini.</footer>
+<footer>Data publik TikTok, hanya untuk memantau.<br>Data live diambil saat halaman dibuka (cache ±10 menit).</footer>
 <div class="detail" id="detail" role="dialog" aria-modal="true">
   <div class="detail-inner">
     <div class="detail-bar"><button class="back-btn" id="backBtn" type="button">← Kembali</button></div>
@@ -98,7 +98,7 @@ function closeDetail(){
 }
 document.getElementById('backBtn').addEventListener('click',closeDetail);
 document.addEventListener('keydown',e=>{if(e.key==='Escape')closeDetail();});
-fetch('data.json?v='+Date.now()).then(r=>r.json()).then(d=>{
+fetch('api/data').then(r=>{if(!r.ok)throw new Error(r.status);return r.json()}).catch(()=>fetch('data.json?v='+Date.now()).then(r=>r.json())).then(d=>{
   accounts=d.accounts;
   document.getElementById('updated').textContent='Data terakhir diperbarui: '+d.updatedAtLabel;
   const totF=d.accounts.reduce((s,a)=>s+a.followers,0),
