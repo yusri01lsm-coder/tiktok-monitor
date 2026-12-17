@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
-"""Ambil data publik 4 akun TikTok dan tulis data.json. Hanya stdlib, read-only."""
-import json, re, sys, urllib.request
+"""Ambil data publik 4 akun TikTok dan tulis data.json. Hanya stdlib, read-only.
+
+Akun TIDAK BOLEH hilang: fetch profil di-retry, dan bila tetap gagal akun
+dikembalikan dengan data cadangan dari data.json sebelumnya (stale: true).
+"""
+import json, re, sys, time, urllib.request
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
 
@@ -17,7 +21,14 @@ ACCOUNTS = [
     {"username": "khairanita4k", "label": "CH6", "videos": ["7719844518660525333", "7719812590980861185"]},
 ]
 
-def get_scope(url):
+def load_fallback():
+    try:
+        data = json.loads((ROOT / "data.json").read_text(encoding="utf-8"))
+        return {a["username"]: a for a in data.get("accounts", [])}
+    except Exception:
+        return {}
+
+def get_scope_once(url):
     req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept-Language": "id-ID,id;q=0.9"})
     html = urllib.request.urlopen(req, timeout=30).read().decode("utf-8", "replace")
     m = re.search(r'<script id="__UNIVERSAL_DATA_FOR_REHYDRATION__"[^>]*>(.*?)</script>', html, re.S)
@@ -25,25 +36,37 @@ def get_scope(url):
         raise ValueError("data rehydration tidak ditemukan")
     return json.loads(m.group(1))["__DEFAULT_SCOPE__"]
 
-def fetch_account(cfg):
-    u = cfg["username"]
-    scope = get_scope(f"https://www.tiktok.com/@{u}")
-    info = scope["webapp.user-detail"]["userInfo"]
-    user, stats = info["user"], info["stats"]
-    acct = {
-        "username": user["uniqueId"], "nickname": user.get("nickname", ""),
-        "avatar": user.get("avatarMedium", ""), "signature": user.get("signature", ""),
-        "label": cfg["label"], "profileUrl": f"https://www.tiktok.com/@{u}",
-        "followers": stats.get("followerCount", 0), "following": stats.get("followingCount", 0),
-        "likes": stats.get("heartCount", 0), "videoCount": stats.get("videoCount", 0),
-        "videos": [],
+def get_scope(url, tries=3):
+    err = None
+    for i in range(tries):
+        try:
+            return get_scope_once(url)
+        except Exception as e:
+            err = e
+            if i < tries - 1:
+                time.sleep(0.4 * (i + 1))
+    raise err
+
+def fallback_account(cfg, fallback):
+    saved = fallback.get(cfg["username"], {})
+    return {
+        "username": cfg["username"], "nickname": saved.get("nickname", ""),
+        "avatar": saved.get("avatar", ""), "signature": saved.get("signature", ""),
+        "label": cfg["label"], "profileUrl": f"https://www.tiktok.com/@{cfg['username']}",
+        "followers": saved.get("followers", 0), "following": saved.get("following", 0),
+        "likes": saved.get("likes", 0), "videoCount": saved.get("videoCount", 0),
+        "videos": [], "stale": True,
     }
+
+def fetch_videos(cfg):
+    u = cfg["username"]
+    videos = []
     for vid in cfg["videos"]:
         try:
             vs = get_scope(f"https://www.tiktok.com/@{u}/video/{vid}")
             item = vs["webapp.video-detail"]["itemInfo"]["itemStruct"]
             st = item.get("stats", {})
-            acct["videos"].append({
+            videos.append({
                 "id": item["id"], "desc": item.get("desc", ""),
                 "cover": item.get("video", {}).get("cover", ""),
                 "createTime": int(item.get("createTime", 0)),
@@ -53,17 +76,44 @@ def fetch_account(cfg):
             })
         except Exception as e:
             print(f"  video {vid} gagal: {e}", file=sys.stderr)
-    acct["videos"].sort(key=lambda v: -v["createTime"])
+    videos.sort(key=lambda v: -v["createTime"])
+    return videos, len(videos) == len(cfg["videos"])
+
+def fetch_account(cfg, fallback):
+    u = cfg["username"]
+    stale = False
+    try:
+        scope = get_scope(f"https://www.tiktok.com/@{u}")
+        info = scope["webapp.user-detail"]["userInfo"]
+        user, stats = info["user"], info["stats"]
+        acct = {
+            "username": user["uniqueId"], "nickname": user.get("nickname", ""),
+            "avatar": user.get("avatarMedium", ""), "signature": user.get("signature", ""),
+            "label": cfg["label"], "profileUrl": f"https://www.tiktok.com/@{u}",
+            "followers": stats.get("followerCount", 0), "following": stats.get("followingCount", 0),
+            "likes": stats.get("heartCount", 0), "videoCount": stats.get("videoCount", 0),
+            "videos": [],
+        }
+    except Exception as e:
+        print(f"  profil @{u} gagal, pakai data cadangan: {e}", file=sys.stderr)
+        acct = fallback_account(cfg, fallback)
+        stale = True
+    # Statistik video diambil terpisah: tetap dicoba walau profil gagal.
+    videos, complete = fetch_videos(cfg)
+    if videos:
+        acct["videos"] = videos
+    elif stale:
+        acct["videos"] = fallback.get(u, {}).get("videos", [])
+    if stale or not complete:
+        acct["stale"] = True
     return acct
 
 def main():
+    fallback = load_fallback()
     accounts = []
     for cfg in ACCOUNTS:
         print(f"ambil @{cfg['username']} ...")
-        try:
-            accounts.append(fetch_account(cfg))
-        except Exception as e:
-            print(f"  gagal: {e}", file=sys.stderr)
+        accounts.append(fetch_account(cfg, fallback))
     now = datetime.now(WIB)
     data = {"updatedAt": now.isoformat(), "updatedAtLabel": now.strftime("%d %b %Y %H.%M WIB"),
             "accounts": accounts}
