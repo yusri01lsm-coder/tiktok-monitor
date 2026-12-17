@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parent.parent
 # Akun yang dipantau + video yang diketahui URL-nya.
 # Tambahkan ID video baru di sini agar ikut terpantau statistiknya.
 ACCOUNTS = [
-    {"username": "celinedion4k", "label": "CH2", "videos": ["7719835689348615445", "7719798609646128404"]},
+    {"username": "celinedion4k", "label": "CH2", "videos": ["7720230687269211444", "7720229630644391189", "7720228565903478068", "7719835689348615445", "7719798609646128404"]},
     {"username": "miminona8711", "label": "CH3", "videos": ["7719836086234533140", "7719811772332444948", "7719594552054533383", "7719585535156686087"]},
     {"username": "celineee4k", "label": "CH4", "videos": ["7719836510719200533", "7719812148829932852"]},
     {"username": "khairanita4k", "label": "CH6", "videos": ["7719844518660525333", "7719812590980861185"]},
